@@ -13,7 +13,7 @@ SECONDARY_NETWORK=${SECONDARY_NETWORK:-default/kindexgw}
 
 cleanup() {
     ansible localhost -m kubernetes.core.k8s -a "name=${NAMESPACE} api_version=v1 kind=Namespace state=absent"
-    rm -rf all.yml cache_after.yml cache_before.yml cleanup.yml empty.yml label.yml net.yml playbook.yml \
+    rm -rf all.yml all.yml.new cache_after.yml cache_before.yml cleanup.yml empty.yml label.yml net.yml playbook.yml \
            test.cache.kubevirt.yml test.kubevirt.yml test.label.kubevirt.yml test.net.kubevirt.yml verify.yml \
            kubevirt-cache
 }
@@ -31,7 +31,24 @@ ansible-inventory -i test.kubevirt.yml -y --list --output empty.yml "$@"
 
 ansible-playbook playbook.yml "$@"
 
+# Wait for the inventory to stabilize: kubevirt_vm's wait does not cover
+# guest-agent IP reporting, so VMI status may keep changing for a while.
 ansible-inventory -i test.kubevirt.yml -y --list --output all.yml "$@"
+stabilized=0
+for _ in $(seq 1 30); do
+    ansible-inventory -i test.kubevirt.yml -y --list --output all.yml.new "$@"
+    if cmp --silent all.yml all.yml.new; then
+        stabilized=1
+        break
+    fi
+    mv all.yml.new all.yml
+    sleep 5
+done
+if [ "${stabilized}" -ne 1 ]; then
+    echo "WARNING: inventory did not stabilize after 30 tries; continuing with the latest snapshot" >&2
+fi
+rm -f all.yml.new
+
 ansible-inventory -i test.cache.kubevirt.yml -y --list --output cache_before.yml "$@"
 ansible-inventory -i test.label.kubevirt.yml -y --list --output label.yml "$@"
 ansible-inventory -i test.net.kubevirt.yml -y --list --output net.yml "$@"
