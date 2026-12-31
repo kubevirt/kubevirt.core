@@ -46,8 +46,19 @@
       ansible.builtin.include_vars:
         file: cache_after.yml
         name: inv_cache_after
+    # VMI status (resource version, IPs) is volatile, so compare only stable
+    # inventory structure against the live inventory; strict equality is kept
+    # between the two cache snapshots, which are deterministic.
     - name: Assert cached inventories are populated
+      vars:
+        cache: "{{ inv_cache_before.all.children }}"
+        live: "{{ inv_all.all.children }}"
+        ns: "namespace_{{ NAMESPACE | replace('-', '_') }}"
       ansible.builtin.assert:
         that:
-          - inv_cache_before == inv_all
+          - cache.keys() | list | sort == live.keys() | list | sort
+          - cache.test.children.keys() | list | sort == live.test.children.keys() | list | sort
+          - cache.test.children[ns].hosts | list | sort == live.test.children[ns].hosts | list | sort
+          - cache.label_app_test.hosts | list | sort == live.label_app_test.hosts | list | sort
+          - cache.label_foo_bar.hosts | list | sort == live.label_foo_bar.hosts | list | sort
           - inv_cache_before == inv_cache_after
